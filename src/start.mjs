@@ -228,6 +228,58 @@ export function createSupervisor({
   };
 }
 
+export async function focusRunningInstance({
+  webPort = 8787,
+  chromePort = 9333,
+  url = `http://localhost:${webPort}/`,
+  onForeground,
+} = {}) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${webPort}/manifest.webmanifest`, { signal: AbortSignal.timeout(1000) });
+    if (!r.ok) return { ok: false, reason: 'web-not-maitian' };
+  } catch {
+    return { ok: false, reason: 'web-not-maitian' };
+  }
+
+  let targets;
+  try {
+    const r = await fetch(`http://127.0.0.1:${chromePort}/json/list`, { signal: AbortSignal.timeout(1000) });
+    if (!r.ok) return { ok: false, reason: 'cdp-unavailable' };
+    targets = await r.json();
+  } catch {
+    return { ok: false, reason: 'cdp-unavailable' };
+  }
+
+  const isLocalMaitian = (u) => {
+    try {
+      const p = new URL(u);
+      return p.protocol === 'http:' && (p.hostname === 'localhost' || p.hostname === '127.0.0.1') && Number(p.port || 80) === Number(webPort);
+    } catch { return false; }
+  };
+
+  const hit = Array.isArray(targets) ? targets.find((t) => t.type === 'page' && isLocalMaitian(t.url)) : null;
+  if (hit) {
+    await fetch(`http://127.0.0.1:${chromePort}/json/activate/${encodeURIComponent(hit.id)}`, { signal: AbortSignal.timeout(1000) }).catch(() => {});
+  } else {
+    const newUrl = `http://127.0.0.1:${chromePort}/json/new?${encodeURIComponent(url)}`;
+    const r = await fetch(newUrl, { method: 'PUT', signal: AbortSignal.timeout(1500) }).catch(() => null);
+    if (r && r.status === 405) {
+      await fetch(newUrl, { method: 'GET', signal: AbortSignal.timeout(1500) }).catch(() => {});
+    }
+  }
+
+  if (onForeground) {
+    await onForeground({ webPort, chromePort });
+  } else if (process.platform === 'darwin') {
+    try {
+      const pid = execFileSync('lsof', ['-ti', `tcp:${chromePort}`, '-sTCP:LISTEN'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim().split('\n')[0];
+      if (pid) execFileSync('osascript', ['-e', `tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true`], { stdio: 'ignore' });
+    } catch { /* ignore */ }
+  }
+
+  return { ok: true, action: hit ? 'activated' : 'opened', targetId: hit?.id || null };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const [maj, min] = process.versions.node.split('.').map(Number);
   if (maj < 22 || (maj === 22 && min < 5)) {
@@ -245,11 +297,20 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
 
   const webPort = Number(config.web?.port) || 8787;
   const chromePort = Number(config.chromePort) || 9333;
-  if (await isPortOpen(webPort)) {
+  const webUp = await isPortOpen(webPort);
+  const chromeUp = await isPortOpen(chromePort);
+  if (webUp && chromeUp) {
+    const focused = await focusRunningInstance({ webPort, chromePort, url: dashboardUrl(config) });
+    if (focused.ok) {
+      console.log(`[麦田] 已在运行，已为您切换到麦田窗口：${dashboardUrl(config)}`);
+      process.exit(0);
+    }
+  }
+  if (webUp) {
     console.error(`端口 ${webPort} 已被占用，可能已有麦田在运行；请先停止原有进程或修改 config.json 的 web.port`);
     process.exit(1);
   }
-  if (await isPortOpen(chromePort)) {
+  if (chromeUp) {
     console.error(`专用 Chrome 调试端口 ${chromePort} 已被占用，请先关闭占用该端口的浏览器后再启动`);
     process.exit(1);
   }
@@ -259,6 +320,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   process.on('SIGTERM', () => { sup.shutdown('SIGTERM', 0); });
   try {
     await sup.start();
+    console.log(`[麦田] 工作台扩展引导页：http://localhost:${webPort}/workspace-setup`);
     const { code } = await sup.done;
     process.exit(code);
   } catch (e) {

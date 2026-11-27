@@ -53,6 +53,8 @@ const gainN = (p, n) => { const t = dayStr(new Date()), b = dayStr(new Date(Date
 const latest = (p) => { const d = Object.keys(F[p] || {}).sort(); return d.length ? { day: d[d.length - 1], total: F[p][d[d.length - 1]], n: d.length } : null; };
 const M = (e, p) => ((e.tasks.find(t => t.platform === p) || {}).m) || null;
 const busy = () => O.actions.some(a => !a.done);
+const hasWs = () => typeof document !== 'undefined' && document.documentElement?.dataset?.maitianWorkspace === '1';
+const focusTabBtn = (platform, url = '') => hasWs() ? `<button type="button" class="btn" data-ws-focus="${esc(platform)}" data-ws-url="${esc(url)}">切到标签页</button>` : '';
 const abtn = (a, text, cls = '', cf = '', label = '') => `<button type="button"${label ? ` aria-label="${esc(label)}"` : ''} class="btn ${cls}" ${busy() && !['mark', 'login', 'toggle-platform'].includes(a.type) ? 'disabled' : ''} data-act='${esc(JSON.stringify(a))}' data-confirm="${esc(cf)}">${text}</button>`;
 const tile = (lab, val, sub = '') => `<div class="panel tile"><div class="lab">${lab}</div><div class="val">${val}</div><div class="dl">${sub}</div></div>`;
 const sec = (t, note = '') => `<div class="sec"><h2>${t}</h2><span class="note">${note}</span></div>`;
@@ -227,7 +229,7 @@ async function vEpisode(id) {
       <div style="display:flex;gap:34px;flex-wrap:wrap;margin:6px 0 16px"><div><div class="lab" style="font-size:12px;color:var(--t3)">全平台播放</div><div class="val">${e.views > 1 ? fmt(e.views) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">互动</div><div class="val">${e.views > 1 ? fmt(e.inter) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">互动率</div><div class="val">${e.views > 1 ? pct(e.inter, e.views, 1) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">已发布</div><div class="val">${e.tasks.filter(t => t.state === 'published').length}/${e.tasks.length}</div></div></div>
       <dl class="kv"><dt>发布时间</dt><dd>${e.publishAt ? when(e.publishAt) : e.schedule ? when(e.schedule) : '立即发布'}${e.publishAt && e.schedule ? `<span style="color:var(--t3);font-size:12px;margin-left:8px">计划 ${when(e.schedule)}</span>` : ''}</dd>${e.durationSec ? `<dt>时长</dt><dd>${Math.floor(e.durationSec / 60)} 分 ${Math.round(e.durationSec % 60)} 秒</dd>` : ''}${e.campaign ? `<dt>链接标记</dt><dd>${esc(e.campaign)}</dd>` : ''}<dt>工程里有</dt><dd>${e.files.map(esc).join('、') || '读不到工程目录'}</dd></dl>
       <div class="btns" style="margin-top:16px">${abtn({ type: 'sync', id: e.id }, '取链接、对状态', 'pri')}${abtn({ type: 'metrics', id: e.id }, '采这一期的流量')}</div></div></div>
-  ${todo.length ? `${sec('等你点发布')}<div class="panel">${todo.map(t => `<div class="prow">${logo(t.platform)}<span class="n" style="width:auto;margin-right:auto">${esc(PN[t.platform] || t.name)}<span style="color:var(--t3);margin-left:10px;font-size:12px">${esc(t.detail)}</span></span>${abtn({ type: 'mark', id: e.id, platform: t.platform, state: 'published' }, '我已发布', '', `确认「${t.name}」已经发出去了？`)}</div>`).join('')}</div>` : ''}
+  ${todo.length ? `${sec('等你点发布')}<div class="panel">${todo.map(t => `<div class="prow">${logo(t.platform)}<span class="n" style="width:auto;margin-right:auto">${esc(PN[t.platform] || t.name)}<span style="color:var(--t3);margin-left:10px;font-size:12px">${esc(t.detail)}</span></span>${focusTabBtn(t.platform, t.url)}${abtn({ type: 'mark', id: e.id, platform: t.platform, state: 'published' }, '我已发布', '', `确认「${t.name}」已经发出去了？`)}</div>`).join('')}</div>` : ''}
   ${sec('各平台')}
   <div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th>状态</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th><th class="n">互动率</th><th></th></tr></thead><tbody>
     ${PL.map(p => e.tasks.find(t => t.platform === p)).filter(Boolean).map(t => { const m = t.m || {}, u = safeUrl(t.url); return `<tr><td>${logo(t.platform)}${esc(PN[t.platform] || t.name)}</td><td>${chip(t)}</td><td style="font-size:12.5px;color:var(--t3)">${t.publishedAt ? esc(String(t.publishedAt).slice(5, 16)) : '–'}</td><td class="n"><b>${fmt(m.views)}</b></td><td class="n">${fmt(m.likes)}</td><td class="n">${fmt(m.comments)}</td><td class="n">${fmt(m.favorites)}</td><td class="n">${fmt(m.shares)}</td><td class="n">${m.views ? pct(inter(m), m.views, 1) : '–'}</td><td class="n">${u ? `<a href="${u}" target="_blank" rel="noopener">打开 ↗</a>` : `<span style="color:var(--t3)">${esc(t.detail).slice(0, 18)}</span>`}</td></tr>`; }).join('')}</tbody></table></div></div>
@@ -386,7 +388,7 @@ function platformRow(p) {
   const canAct = !p.id.includes('@');
   return `<div class="prow pl-row${p.disabled ? ' off' : ''}">${logo(p.id)}<span class="pl-name">${esc(name)}<small class="pl-sub">${esc(note)}</small></span>
     <span class="st-chip ${style}"><i>${icon}</i>${state}</span>
-    ${p.disabled || !canAct ? '' : abtn({type:'doctor', platform:p.id}, '检查', '', '', '检查' + name) + abtn({type:'login', platform:p.id}, login, 'pl-login', '', login + ' · ' + name)}
+    ${p.disabled || !canAct ? '' : focusTabBtn(p.id) + abtn({type:'doctor', platform:p.id}, '检查', '', '', '检查' + name) + abtn({type:'login', platform:p.id}, login, 'pl-login', '', login + ' · ' + name)}
     ${canAct ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, '', p.disabled ? '' : `停用${name}？`, toggle + name) : ''}</div>`;
 }
 
@@ -397,6 +399,7 @@ function vSystem() {
   return `<div class="h1">系统</div><p class="lead">麦田的运行情况与账号设置。</p>
   <div class="grid g4">${tile('守护进程', '运行中', '开机自启，崩溃自动拉起')}${tile('NAS', h.nas ? '已挂载' : '读不到', h.nas ? '工程目录可读' : '取链接和封面会失败')}${tile('专用浏览器', h.chrome ? '在线' : '没开', '各平台的登录都在这里')}${tile('平台登录', platformSummary(h), lastCheck ? `最近检查 ${esc(lastCheck)}${lastCheck === today ? '（今天）' : ''}` : '点击「检查」可查看账号登录状态')}</div>
   ${h.plugin && !h.plugin.installed ? `<div class="panel" style="margin-top:var(--gap);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><b>尚未安装麦田发布助手</b><div style="font-size:12.5px;color:var(--t2);margin-top:2px">仅看大屏或测试配置可先忽略；需要体检、填写或发布时点击右侧按钮去商店安装。</div></div><a class="btn pri" href="${safeUrl(h.plugin.storeUrl)}" target="_blank" rel="noopener">去 Chrome 商店安装</a></div>` : ''}
+  ${h.workspaceSetupUrl && !hasWs() ? `<div class="panel" style="margin-top:var(--gap);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><b>麦田工作台扩展尚未加载</b><div style="font-size:12.5px;color:var(--t2);margin-top:2px">加载后可锁死首 Tab 大屏、自动分组平台标签并开启右侧 Side Panel。</div></div><a class="btn pri" href="${esc(h.workspaceSetupUrl)}">配置工作台扩展</a></div>` : ''}
   ${sec('平台', '登录、体检和常用操作；扫码要人在这台电脑前')}
   <div class="panel"><div class="btns" style="margin-bottom:4px">${abtn({ type: 'doctor' }, '全部检查', 'pri')}${abtn({ type: 'login' }, '打开全部登录页')}${cur ? abtn({ type: 'sync', id: cur.id }, `取「${esc(cur.nick)}」的链接`) : ''}${abtn({ type: 'metrics' }, '采流量')}${abtn({ type: 'followers' }, '采粉丝')}</div>
     ${ps.map(platformRow).join('') || '<div class="empty">没有平台</div>'}</div>
@@ -543,6 +546,7 @@ document.addEventListener('click', async (e) => {
   const ts = e.target.closest('[data-traffic-source]'); if (ts) { trafficSource = ts.dataset.trafficSource; await render(); return; }
   const tp = e.target.closest('[data-traffic-page]'); if (tp) { trafficPage = Math.max(0, Number(tp.dataset.trafficPage) || 0); await render(); return; }
   const pk = e.target.closest('[data-pick]'); if (pk) { e.preventDefault(); pick = pk.dataset.pick; render(); return; }
+  const wf = e.target.closest('[data-ws-focus]'); if (wf) { window.postMessage({ source: 'maitian-web', type: 'focus-platform', platform: wf.dataset.wsFocus, url: wf.dataset.wsUrl || '' }, location.origin); return; }
   const form = $('#settings-form');
   if (form && e.target.closest('[data-add-account]')) { S = { ...S, ...readSettings(form) }; S.bilibiliAccounts.push({ id: '', name: '', uid: '', enabled: true }); settingsDirty = true; await render(true); $('#settings-form [data-account]:last-child [name="accountName"]')?.focus(); return; }
   const rm = e.target.closest('[data-remove-account]'); if (form && rm) { S = { ...S, ...readSettings(form) }; if (S.bilibiliAccounts[+rm.dataset.removeAccount].id !== 'default') S.bilibiliAccounts.splice(+rm.dataset.removeAccount, 1); settingsDirty = true; await render(true); return; }
@@ -620,6 +624,7 @@ document.addEventListener('change', async (e) => {
 });
 addEventListener('hashchange', () => { if (!location.hash || location.hash === '#/traffic') load(); else render(); scrollTo(0, 0); });
 addEventListener('resize', () => after());
+if (typeof addEventListener === 'function') addEventListener('maitian-workspace-ready', () => render());
 load(); setInterval(() => { if (!timer && !document.hidden && !document.querySelector('details[open]')) load(); }, 60000);
 </script>
 </body>

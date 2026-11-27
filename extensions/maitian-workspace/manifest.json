@@ -1,0 +1,75 @@
+{
+  "manifest_version": 3,
+  "name": "麦田工作台",
+  "version": "0.1.0",
+  "description": "麦田专属 Chrome 工作台：锁死首 Tab 大屏、平台 Tab 自动分组与状态标签、右侧 Side Panel 控制台。",
+  "icons": {
+    "128": "icons/icon-180.png"
+  },
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "sidePanel",
+    "storage",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://*.bilibili.com/*",
+    "https://*.douyin.com/*",
+    "https://*.xiaohongshu.com/*",
+    "https://channels.weixin.qq.com/*",
+    "https://mp.weixin.qq.com/*",
+    "https://*.youtube.com/*",
+    "https://accounts.google.com/*",
+    "https://*.x.com/*",
+    "https://*.twitter.com/*",
+    "https://*.instagram.com/*",
+    "https://*.threads.com/*",
+    "https://*.threads.net/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "打开麦田工作台侧边栏"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "content-web.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.bilibili.com/*",
+        "https://*.douyin.com/*",
+        "https://*.xiaohongshu.com/*",
+        "https://channels.weixin.qq.com/*",
+        "https://mp.weixin.qq.com/*",
+        "https://*.youtube.com/*",
+        "https://accounts.google.com/*",
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
+        "https://*.instagram.com/*",
+        "https://*.threads.com/*",
+        "https://*.threads.net/*"
+      ],
+      "js": [
+        "content-platform.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

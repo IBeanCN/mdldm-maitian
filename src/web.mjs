@@ -6,6 +6,7 @@ import { SITE, siteOn, refreshSite, matchesSiteData } from './site.mjs';
 import { applyFeishuPatch, applySitePatch, saveConfig, testSite } from './config-admin.mjs';
 import { pluginInfo, STORE_URL } from './plugin.mjs';
 import { basicSettingsView, applyBasicSettings, InvalidBasicSettings } from './settings.mjs';
+import { EXT_DIR, workspaceSetupPage, openExtensionsPage } from './workspace-page.mjs';
 import { learnOn, learnUrl } from './learn.mjs';
 import { buildSalesSummary, salesDateRange } from './sales.mjs';
 import { review } from './review.mjs';
@@ -211,6 +212,13 @@ async function handle(req, res) {
     if (!W.widgetToken) return send(res, 404, '<meta charset="utf-8">没配 config.web.widgetToken', 'text/html; charset=utf-8');
     return send(res, 200, widgetPage(widgetScript(req, 'maitian-loader.js')), 'text/html; charset=utf-8');
   }
+  if (u.pathname === '/workspace-setup') {
+    return send(res, 200, workspaceSetupPage({ extDir: EXT_DIR, webPort: W.port }), 'text/html; charset=utf-8');
+  }
+  if (u.pathname === '/api/workspace/open-extensions' && req.method === 'POST') {
+    try { return send(res, 200, await openExtensionsPage(config.chromePort || 9333)); }
+    catch (e) { return send(res, 500, { error: e.message }); }
+  }
   if (u.pathname === '/api/overview') {
     const salesOnly = !!SITE?.salesOnly, salesNow = Date.now(), range = salesOnly && salesDateRange(salesNow);
     const readable = matchesSiteData(getMeta('siteShopName'));
@@ -226,7 +234,7 @@ async function handle(req, res) {
       metrics: db.prepare('SELECT day, episode_id, platform, views, likes, comments, favorites, shares FROM metrics ORDER BY day').all(),
       followers: db.prepare("SELECT day, platform, total, gain, loss, source FROM followers WHERE day >= date('now','localtime','-40 day') ORDER BY day").all(),
       samples: db.prepare('SELECT ts, episode_id, platform, views FROM samples ORDER BY ts').all(),
-      feed: feed(), health: { nas: fs.existsSync(config.rootPath), chrome: await chromeUp(), metricsDay: getMeta('metricsDay') || '', doctorDay: getMeta('doctorDay') || '', platforms: platformList(), plugin: (() => { const p = pluginInfo(); return { installed: Boolean(p.dir), source: p.source || null, version: p.version || null, storeUrl: STORE_URL }; })() }, now: new Date().toISOString() });
+      feed: feed(), health: { nas: fs.existsSync(config.rootPath), chrome: await chromeUp(), metricsDay: getMeta('metricsDay') || '', doctorDay: getMeta('doctorDay') || '', platforms: platformList(), workspaceSetupUrl: '/workspace-setup', plugin: (() => { const p = pluginInfo(); return { installed: Boolean(p.dir), source: p.source || null, version: p.version || null, storeUrl: STORE_URL }; })() }, now: new Date().toISOString() });
   }
   if (u.pathname === '/site-logo') { const f = SITE && config.site.logo && path.resolve(ROOT, config.site.logo); return f && fs.existsSync(f) ? send(res, 200, fs.readFileSync(f), /\.svg$/.test(f) ? 'image/svg+xml' : /\.jpe?g$/.test(f) ? 'image/jpeg' : 'image/png', { 'cache-control': 'max-age=3600' }) : send(res, 404, ''); }
   if (u.pathname === '/api/episode') { const ep = getEpisode(u.searchParams.get('id')); return ep ? send(res, 200, episodeView(ep, true)) : send(res, 404, { error: '没有这一期' }); }

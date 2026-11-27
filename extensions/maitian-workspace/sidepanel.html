@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>麦田工作台</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header class="hdr">
+    <div class="brand">🌾 麦田工作台</div>
+    <div class="hdr-acts">
+      <button type="button" class="btn" id="btn-home">回大屏</button>
+      <button type="button" class="btn pri" id="btn-refresh">刷新</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="empty">正在连接麦田…</div>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>
