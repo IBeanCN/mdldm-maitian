@@ -46,3 +46,9 @@
 # 3. 运行全量测试
 node --test --test-concurrency=1 tests/*.test.mjs
 ```
+
+---
+
+## License
+
+本项目沿用原仓库的 [MIT License](LICENSE)（Copyright (c) 2026 麦当 mdldm），`ibean` 分支的定制修改同样以 MIT 协议开源。
