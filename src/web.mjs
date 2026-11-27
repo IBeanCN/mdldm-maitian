@@ -4,6 +4,8 @@ import { db, NAMES, STATE_CN, episodes, getEpisode, getTasks, recentLogs, getSna
 import { config, testFeishu } from './feishu.mjs';
 import { SITE, siteOn, refreshSite, matchesSiteData } from './site.mjs';
 import { applyFeishuPatch, applySitePatch, saveConfig, testSite } from './config-admin.mjs';
+import { pluginInfo, STORE_URL } from './plugin.mjs';
+import { basicSettingsView, applyBasicSettings, InvalidBasicSettings } from './settings.mjs';
 import { learnOn, learnUrl } from './learn.mjs';
 import { buildSalesSummary, salesDateRange } from './sales.mjs';
 import { review } from './review.mjs';
@@ -224,7 +226,7 @@ async function handle(req, res) {
       metrics: db.prepare('SELECT day, episode_id, platform, views, likes, comments, favorites, shares FROM metrics ORDER BY day').all(),
       followers: db.prepare("SELECT day, platform, total, gain, loss, source FROM followers WHERE day >= date('now','localtime','-40 day') ORDER BY day").all(),
       samples: db.prepare('SELECT ts, episode_id, platform, views FROM samples ORDER BY ts').all(),
-      feed: feed(), health: { nas: fs.existsSync(config.rootPath), chrome: await chromeUp(), metricsDay: getMeta('metricsDay') || '', doctorDay: getMeta('doctorDay') || '', platforms: platformList() }, now: new Date().toISOString() });
+      feed: feed(), health: { nas: fs.existsSync(config.rootPath), chrome: await chromeUp(), metricsDay: getMeta('metricsDay') || '', doctorDay: getMeta('doctorDay') || '', platforms: platformList(), plugin: (() => { const p = pluginInfo(); return { installed: Boolean(p.dir), source: p.source || null, version: p.version || null, storeUrl: STORE_URL }; })() }, now: new Date().toISOString() });
   }
   if (u.pathname === '/site-logo') { const f = SITE && config.site.logo && path.resolve(ROOT, config.site.logo); return f && fs.existsSync(f) ? send(res, 200, fs.readFileSync(f), /\.svg$/.test(f) ? 'image/svg+xml' : /\.jpe?g$/.test(f) ? 'image/jpeg' : 'image/png', { 'cache-control': 'max-age=3600' }) : send(res, 404, ''); }
   if (u.pathname === '/api/episode') { const ep = getEpisode(u.searchParams.get('id')); return ep ? send(res, 200, episodeView(ep, true)) : send(res, 404, { error: '没有这一期' }); }
@@ -275,6 +277,30 @@ async function handle(req, res) {
     return send(res, 200, { ok: true });
   }
   if (u.pathname === '/api/integrations' && req.method === 'GET') return send(res, 200, integrations());
+  if (u.pathname === '/api/basic-settings') {
+    if (req.method === 'GET') return send(res, 200, { settings: basicSettingsView(config) });
+    if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
+    const a = await readJson(req), backup = snapConfig();
+    let resData;
+    try {
+      resData = applyBasicSettings(config, a);
+      if (resData.restart !== 'none' && actions.some(x => !x.done && x.type !== 'mark')) {
+        rollbackConfig(backup);
+        return send(res, 409, { error: '当前有任务正在运行，请等待结束后再保存需要重启的配置' });
+      }
+      saveConfig(config);
+    } catch (e) {
+      rollbackConfig(backup);
+      return e instanceof InvalidBasicSettings ? send(res, 400, { error: e.message }) : send(res, 500, { error: '写配置失败：' + e.message });
+    }
+    W = config.web || W;
+    const managed = process.env.MAITIAN_SUPERVISED === '1';
+    if (resData.restart !== 'none' && managed && typeof process.send === 'function') {
+      res.on('finish', () => setTimeout(() => process.send({ type: 'restart', scope: resData.restart, nextUrl: resData.nextUrl }), 120));
+    }
+    return send(res, 200, { ok: true, restart: resData.restart, managed, nextUrl: resData.restart !== 'none' ? resData.nextUrl : null, settings: resData.settings });
+  }
   if (u.pathname === '/api/integrations/feishu' && req.method === 'POST') {
     const a = await readJson(req), backup = snapConfig();
     try { applyFeishuPatch(config, { webhook: String(a.webhook ?? ''), login: a.login === true }); saveConfig(config); }

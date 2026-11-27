@@ -19,6 +19,7 @@
 <script src="/static/mt.js"></script>
 <script>
 let S = null, settingsDirty = false;
+let B = null, basicDirty = false;
 let O = null, I = null, F = {}, timer = null, pick = null;
 const toasted = new Set();
 let doctorPrimed = false;
@@ -255,6 +256,35 @@ function readSettings(form) {
   })) };
 }
 
+function basicSettingsHTML(b) {
+  const f = (id, name, lab, val, type = 'text', ph = '', extra = '') =>
+    `<div><label class="lab" for="${id}">${lab}</label><input class="inp" id="${id}" name="${name}" type="${type}" value="${esc(val ?? '')}" placeholder="${esc(ph)}" ${extra}></div>`;
+  return `<form id="basic-settings-form"><div class="grid g2">
+    ${f('bs-rootPath', 'rootPath', '发布工程目录（rootPath）', b.rootPath, 'text', '', 'required')}
+    ${f('bs-nasUrl', 'nasUrl', 'NAS SMB 地址（可选，如 smb://user@host/share）', b.nasUrl, 'text', '不用就留空')}
+    ${f('bs-xHandle', 'xHandle', 'X 用户名（可选，不带 @）', b.xHandle, 'text', '用于采粉丝')}
+    ${f('bs-sampleHours', 'sampleHours', '新期加密采样间隔（小时）', b.sampleHours, 'number', '6', 'min="1" max="72" required')}
+    ${f('bs-webPort', 'webPort', '大屏端口（改后自动重启服务）', b.webPort, 'number', '8787', 'min="1024" max="65535" required')}
+    ${f('bs-webKey', 'webKey', '大屏访问口令（改后自动重启服务）', '', 'password', b.webKeyConfigured ? '已配置，留空沿用原口令' : '设置不少于 4 位口令', 'autocomplete="off"')}
+    ${f('bs-chromePort', 'chromePort', '专用 Chrome 调试端口（改后自动重启浏览器）', b.chromePort, 'number', '9333', 'min="1024" max="65535" required')}
+    ${f('bs-chromeProfile', 'chromeProfile', '专用 Chrome 资料目录（改后自动重启浏览器）', b.chromeProfile, 'text', '', 'required')}
+  </div><div class="settings-footer"><button type="submit" class="btn pri">保存基础配置</button><span id="basic-settings-message" role="status" aria-live="polite"></span></div></form>`;
+}
+
+function readBasicSettings(form) {
+  const val = (name) => form.querySelector(`[name="${name}"]`)?.value ?? '';
+  return {
+    rootPath: val('rootPath').trim(),
+    nasUrl: val('nasUrl').trim(),
+    xHandle: val('xHandle').trim(),
+    sampleHours: Number(val('sampleHours')),
+    webPort: Number(val('webPort')),
+    webKey: val('webKey').trim(),
+    chromePort: Number(val('chromePort')),
+    chromeProfile: val('chromeProfile').trim(),
+  };
+}
+
 // 集成卡片：飞书 / 知识站
 // Older servers exposed the webhook instead of a configured flag. Never render it.
 const itg = () => I || { feishu: {}, site: {} };
@@ -366,6 +396,7 @@ function vSystem() {
   const lastCheck = dates.sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true })).at(-1);
   return `<div class="h1">系统</div><p class="lead">麦田的运行情况与账号设置。</p>
   <div class="grid g4">${tile('守护进程', '运行中', '开机自启，崩溃自动拉起')}${tile('NAS', h.nas ? '已挂载' : '读不到', h.nas ? '工程目录可读' : '取链接和封面会失败')}${tile('专用浏览器', h.chrome ? '在线' : '没开', '各平台的登录都在这里')}${tile('平台登录', platformSummary(h), lastCheck ? `最近检查 ${esc(lastCheck)}${lastCheck === today ? '（今天）' : ''}` : '点击「检查」可查看账号登录状态')}</div>
+  ${h.plugin && !h.plugin.installed ? `<div class="panel" style="margin-top:var(--gap);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><b>尚未安装麦田发布助手</b><div style="font-size:12.5px;color:var(--t2);margin-top:2px">仅看大屏或测试配置可先忽略；需要体检、填写或发布时点击右侧按钮去商店安装。</div></div><a class="btn pri" href="${safeUrl(h.plugin.storeUrl)}" target="_blank" rel="noopener">去 Chrome 商店安装</a></div>` : ''}
   ${sec('平台', '登录、体检和常用操作；扫码要人在这台电脑前')}
   <div class="panel"><div class="btns" style="margin-bottom:4px">${abtn({ type: 'doctor' }, '全部检查', 'pri')}${abtn({ type: 'login' }, '打开全部登录页')}${cur ? abtn({ type: 'sync', id: cur.id }, `取「${esc(cur.nick)}」的链接`) : ''}${abtn({ type: 'metrics' }, '采流量')}${abtn({ type: 'followers' }, '采粉丝')}</div>
     ${ps.map(platformRow).join('') || '<div class="empty">没有平台</div>'}</div>
@@ -385,6 +416,7 @@ function vSystem() {
     </div>
   </div>
   ${O.siteOn ? `${sec('收入来源')}<div class="panel"><div class="btns">${abtn({ type: 'board' }, `同步${esc(O.siteName || '知识站')}数据`)}</div></div>` : ''}
+  ${B ? `${sec('基础配置', '热更新项保存即生效；端口或浏览器配置改动后自动重启')}<div class="panel">${basicSettingsHTML(B)}</div>` : ''}
   ${O.actions?.length ? `<div class="panel system-actions"><h3>操作记录</h3>${O.actions.map(a => `<div class="prow"><span>${esc(a.label)}</span><span>${a.done ? (a.ok ? '完成' : '出错') : '进行中'}</span>${a.done && !a.ok ? `<span class="d">${esc(a.tail)}</span>` : ''}</div>`).join('')}</div>` : ''}
   <div class="sys-2col">
     <div class="panel sys-tasks">
@@ -401,7 +433,8 @@ function vSystem() {
 async function render(forceSettingsRender = false) {
   captureSiteDraft(); captureFsDraft();
   const h = location.hash || '#/traffic', key = h.startsWith('#/ep/') ? 'archive' : h.slice(2).split('/')[0], app = $('#app'); after = () => {};
-  if (!O || (settingsDirty && key === 'system' && $('#settings-form') && !forceSettingsRender)) return;
+  const dirtySystem = ((settingsDirty && $('#settings-form')) || (basicDirty && $('#basic-settings-form')));
+  if (!O || (dirtySystem && key === 'system' && !forceSettingsRender)) return;
   let body;
   try {
     if (key === 'system') {
@@ -409,13 +442,19 @@ async function render(forceSettingsRender = false) {
         const settings = await api('/api/bilibili-accounts').catch(() => null);
         if (!settingsDirty) S = Array.isArray(settings?.bilibiliAccounts) ? settings : null;
       }
+      if (!basicDirty) {
+        const basic = await api('/api/basic-settings').catch(() => null);
+        if (!basicDirty) B = basic?.settings || null;
+      }
     }
     body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
   } catch (e) { body = `<div class="empty" style="height:40vh">出错了：${esc(e.message)}</div>`; }
   if (h !== (location.hash || '#/traffic')) return;
-  if (settingsDirty && key === 'system' && $('#settings-form') && !forceSettingsRender) return;
+  if (((settingsDirty && $('#settings-form')) || (basicDirty && $('#basic-settings-form'))) && key === 'system' && !forceSettingsRender) return;
   const visibleForm = $('#settings-form');
   if (key !== 'system' && settingsDirty && visibleForm) S = { ...S, ...readSettings(visibleForm) };
+  const visibleBasic = $('#basic-settings-form');
+  if (key !== 'system' && basicDirty && visibleBasic) B = { ...B, ...readBasicSettings(visibleBasic) };
   const accountSettingsOpen = key === 'system' && $('#account-settings')?.open;
   app.innerHTML = topbar(O, key) + body;
   if (accountSettingsOpen && $('#account-settings')) $('#account-settings').open = true;
@@ -436,9 +475,47 @@ async function refreshAccountTraffic() {
   await render();
 }
 function poll() { clearInterval(timer); timer = setInterval(async () => { await load(); if (!busy()) { clearInterval(timer); timer = null; } }, 4000); }
-document.addEventListener('input', (e) => { if (e.target.closest?.('#settings-form')) settingsDirty = true; });
-document.addEventListener('change', (e) => { if (e.target.closest?.('#settings-form')) settingsDirty = true; });
+document.addEventListener('input', (e) => {
+  if (e.target.closest?.('#settings-form')) settingsDirty = true;
+  if (e.target.closest?.('#basic-settings-form')) basicDirty = true;
+});
+document.addEventListener('change', (e) => {
+  if (e.target.closest?.('#settings-form')) settingsDirty = true;
+  if (e.target.closest?.('#basic-settings-form')) basicDirty = true;
+});
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'basic-settings-form') {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#basic-settings-message');
+    button.disabled = true; status.textContent = '';
+    try {
+      const r = await postJson('/api/basic-settings', readBasicSettings(form));
+      basicDirty = false;
+      B = r.settings || B;
+      if (r.restart === 'none') {
+        await load();
+        toast('基础配置已保存并生效');
+      } else if (r.managed) {
+        if (r.restart === 'daemon' && r.nextUrl) {
+          toast('配置已保存，正在自动重启麦田服务…', 5000);
+          const probe = new URL('/manifest.webmanifest', r.nextUrl).href;
+          const deadline = Date.now() + 15000;
+          setTimeout(async function waitUp() {
+            try { await fetch(probe, { mode: 'no-cors', cache: 'no-store' }); location.href = r.nextUrl; return; } catch {}
+            if (Date.now() < deadline) setTimeout(waitUp, 350);
+            else location.href = r.nextUrl;
+          }, 900);
+        } else {
+          toast('配置已保存，正在自动重启服务与专用浏览器…', 5000);
+        }
+      } else {
+        await load();
+        toast('已保存，重启麦田后端口/浏览器配置生效', 3800);
+      }
+    } catch (err) { status.textContent = err.message; }
+    finally { button.disabled = false; }
+    return;
+  }
   if (e.target.id !== 'settings-form') return; e.preventDefault();
   const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#settings-message'); button.disabled = true;
   try {

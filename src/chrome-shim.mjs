@@ -7,9 +7,19 @@ import { config } from './feishu.mjs';
 
 const profileOf = (settings) => path.resolve((settings.chromeProfile || '~/publish-hub/chrome-profile').replace(/^~(?=\/|$)/, os.homedir()));
 export const PROFILE = profileOf(config);
-const BIN = process.platform === 'win32'
+export const BIN = process.platform === 'win32'
   ? ([process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA, 'C:\\Program Files'].filter(Boolean).map(d => path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe')).find(p => fs.existsSync(p)) || 'chrome.exe')
   : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+export const CHROME_BIN = BIN;
+
+export function isProtectedUrl(url, webPort = config.web?.port || 8787) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1') && Number(u.port || 80) === Number(webPort);
+  } catch {
+    return false;
+  }
+}
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const context = new AsyncLocalStorage(), connections = new Map(), owners = new Map();
 let nextTab = 1000;
@@ -57,11 +67,12 @@ const version = () => fetch(`http://127.0.0.1:${PORT}/json/version`, { signal: A
 });
 
 // 启动专用 Chrome（已经在跑就直接用）。foreground=true 时把窗口带到前台（登录用）
-async function launchChrome({ foreground = false } = {}) {
+async function launchChrome({ foreground = false, url = '' } = {}) {
   try { await version(); } catch {
     fs.mkdirSync(PROFILE, { recursive: true });
     const args = [`--user-data-dir=${PROFILE}`, `--remote-debugging-port=${PORT}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
-      '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--window-size=1500,1000'];
+      '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--window-size=1500,1000',
+      ...(url ? [url] : [])];
     const proc = spawn(BIN, args, { detached: true, stdio: 'ignore' });
     let launchError;
     proc.on('error', e => { launchError = e; });
@@ -136,7 +147,15 @@ const chrome = {
     async update(id, { active } = {}) { await connect(); if (active) await raw('Target.activateTarget', { targetId: tabOf(id).targetId }); return { id }; },
     async remove(ids) {
       await connect();
-      for (const id of [].concat(ids)) { const t = tabs.get(id); if (!t) continue; await session(id).catch(() => {}); await raw('Target.closeTarget', { targetId: t.targetId }).catch(() => {}); tabs.delete(id); byTarget.delete(t.targetId); owners.delete(id); }
+      for (const id of [].concat(ids)) {
+        const t = tabs.get(id);
+        if (!t) continue;
+        const info = await raw('Target.getTargetInfo', { targetId: t.targetId }).catch(() => null);
+        if (isProtectedUrl(info?.targetInfo?.url)) continue;
+        await session(id).catch(() => {});
+        await raw('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
+        tabs.delete(id); byTarget.delete(t.targetId); owners.delete(id);
+      }
     },
   },
   debugger: {
@@ -150,7 +169,7 @@ const chrome = {
 async function adoptTargets(re) {
   await connect();
   const { targetInfos } = await raw('Target.getTargets');
-  return targetInfos.filter(t => t.type === 'page' && re.test(t.url)).map(t => {
+  return targetInfos.filter(t => t.type === 'page' && !isProtectedUrl(t.url) && re.test(t.url)).map(t => {
     let id = byTarget.get(t.targetId);
     if (id == null) { id = nextTab++; tabs.set(id, { targetId: t.targetId }); byTarget.set(t.targetId, id); owners.set(id, api); }
     return id;

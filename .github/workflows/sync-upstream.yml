@@ -1,0 +1,21 @@
+# Fork 仓库（IBeanCN/mdldm-maitian）的默认分支需设为 ibean，schedule 才会定时触发；
+# main 分支保持 100% 纯净，仅由本工作流通过 GitHub Sync Fork API 快进同步上游。
+name: Sync upstream main
+
+on:
+  schedule:
+    - cron: '0 2 * * *' # 每天北京时间 10:00 自动同步
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync main branch with upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --method POST "/repos/${GITHUB_REPOSITORY}/merge-upstream" -f branch=main
